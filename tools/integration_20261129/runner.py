@@ -29,6 +29,8 @@ def resolve():
 def merge(ref):
     p=subprocess.run(["git","merge","--no-commit","--no-ff",ref])
     if p.returncode:
+        if not out("git","diff","--name-only","--diff-filter=U"):
+            raise RuntimeError("Merge failed without resolvable conflicts")
         resolve()
     run("git","diff","--check","--cached")
 def validate(n):
@@ -69,3 +71,7 @@ refs = [f"refs/heads/codex/resolved-pr-{p['n']}-20261129" for p in PRS] + ["refs
 run("git","bundle","create",str(bundle/"integration.bundle"),*refs,"^"+DEV)
 (bundle/"heads.json").write_text(json.dumps({ref: out("git","rev-parse",ref) for ref in refs}, indent=2))
 print("COMBINED_HEAD",out("git","rev-parse","HEAD"),flush=True)
+
+source = pathlib.Path(os.environ["RUNNER_TEMP"]) / "validated-source"
+source.mkdir(exist_ok=True)
+run("git","archive","--format=tar","-o",str(source/"source.tar"),"HEAD")

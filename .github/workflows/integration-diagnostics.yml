@@ -17,7 +17,6 @@ jobs:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
-          filter: blob:none
           persist-credentials: false
       - uses: actions/setup-python@v7
         with:
@@ -32,6 +31,11 @@ jobs:
         with:
           name: validated-integration-bundle
           path: ${{ runner.temp }}/validated-bundle
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v7
+        with:
+          name: validated-source
+          path: ${{ runner.temp }}/validated-source/source.tar
           if-no-files-found: error
       - uses: actions/upload-artifact@v7
         if: always()
