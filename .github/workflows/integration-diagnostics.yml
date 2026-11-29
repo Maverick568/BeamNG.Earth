@@ -1,34 +1,41 @@
-name: Integration diagnostics
+name: Resolve and test PR integration
 on:
   push:
     branches: [codex/integrate-dev-20261129]
+    paths: [".github/workflows/integration-diagnostics.yml"]
 permissions:
   contents: read
+env:
+  BNE_TELEMETRY: "off"
 jobs:
-  inspect:
-    runs-on: ubuntu-latest
+  integrate:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 45
+    permissions:
+      contents: read
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
+          filter: blob:none
           persist-credentials: false
-      - name: Inspect each pull request against dev
-        shell: bash
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - name: Dependencies
+        run: python -m pip install -r server/requirements.txt lupa==2.8 scipy zstandard mapbox-vector-tile==2.2.0
+      - name: Resolve and validate without repository write credentials
         run: |
-          set -eu
-          git config user.name "Codex"
-          git config user.email "codex@users.noreply.github.com"
-          for n in 1362 1485 1486 1519; do
-            git fetch https://github.com/TecnaGamer/BeamNG.Earth.git refs/pull/$n/head:refs/remotes/pr/$n
-            git checkout --detach d96fadb38517cf831f059715d0872beeb1d450cf
-            echo "PR_START $n"
-            if git merge --no-commit --no-ff refs/remotes/pr/$n; then
-              echo "CLEAN $n"
-              git merge --abort
-            else
-              git diff --name-only --diff-filter=U
-              git diff --cc
-              git merge --abort
-            fi
-            echo "PR_END $n"
-          done
+          cp -r tools/integration_20261129 "$RUNNER_TEMP/integration"
+          python "$RUNNER_TEMP/integration/runner.py"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: validated-integration-bundle
+          path: ${{ runner.temp }}/validated-bundle
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: integration-test-logs
+          path: build/integration-tests
+          if-no-files-found: warn
