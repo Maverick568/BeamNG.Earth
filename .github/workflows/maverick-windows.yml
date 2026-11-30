@@ -1,0 +1,117 @@
+name: Windows build with Maverick568 PRs
+'on':
+  push:
+    branches:
+    - build/windows-dev-8eceb785-maverick
+    paths:
+    - .github/workflows/maverick-windows.yml
+permissions:
+  contents: read
+env:
+  BNE_TELEMETRY: 'off'
+jobs:
+  grains:
+    runs-on: ubuntu-22.04
+    steps:
+    - uses: actions/checkout@v7
+      with:
+        persist-credentials: false
+    - name: ffmpeg (the pack's Vorbis decoder)
+      run: |
+        sudo apt-get update -q
+        sudo apt-get install -y -q --no-install-recommends ffmpeg
+        ffmpeg -hide_banner -version | head -1
+    - name: Pack the grain bank
+      working-directory: native/weathersynth
+      run: |
+        cargo fetch --locked --target x86_64-unknown-linux-gnu
+        cargo build --release --locked
+        target/release/weathersynth grainbank-pack --out thunder_grains.bin
+        want=$(cut -d' ' -f1 assets/grains/thunder_grains.bin.sha256)
+        got=$(sha256sum thunder_grains.bin | cut -d' ' -f1)
+        echo "thunder_grains.bin sha256 $got"
+        if [ "$got" != "$want" ]; then
+          echo "::warning::thunder_grains.bin sha256 $got differs from the committed $want (another ffmpeg Vorbis decoder build: samples move by a few LSB; both platforms still get this one file)"
+        fi
+    - name: Pack the texture bank
+      working-directory: native/weathersynth
+      run: |
+        target/release/weathersynth texbank-pack --out tex_bank.bin
+        want=$(cut -d' ' -f1 assets/tex/tex_bank.bin.sha256)
+        got=$(sha256sum tex_bank.bin | cut -d' ' -f1)
+        echo "tex_bank.bin sha256 $got"
+        if [ "$got" != "$want" ]; then
+          echo "::warning::tex_bank.bin sha256 $got differs from the committed $want (another ffmpeg Vorbis decoder build: samples move by a few LSB; both platforms still get this one file)"
+        fi
+    - uses: actions/upload-artifact@v7
+      with:
+        name: thunder-grains
+        path: |
+          native/weathersynth/thunder_grains.bin
+          native/weathersynth/tex_bank.bin
+        if-no-files-found: error
+        retention-days: 7
+  windows:
+    runs-on: windows-latest
+    steps:
+    - name: Read Git blobs with LF line endings
+      run: git config --global core.autocrlf false
+    - uses: actions/checkout@v7
+      with:
+        persist-credentials: false
+        fetch-depth: 2
+    - uses: actions/setup-python@v7
+      with:
+        python-version: '3.12'
+    - name: Verify integrated source and set the development version
+      shell: bash
+      run: |-
+        set -eu
+        git checkout --detach HEAD^1
+        test "$(git rev-parse 'HEAD^{tree}')" = "252c47196e2d294da296f24a96b8a8e5252d09ac"
+        printf '%s\n' '1.10.1-beta.dev.661-maverick.8eceb785' > VERSION
+    - name: Rust kernels
+      run: python tools/build_native.py
+    - name: Live weather sounds' synth (native/weathersynth)
+      run: python tools/build_weathersynth.py
+    - name: Python packages
+      run: python -m pip install pyinstaller==6.22.3 -r server/requirements.txt
+    - name: Bootloader from source
+      run: python tools/build_bootloader.py
+    - name: The thunder grain bank (the grains job's one pack)
+      uses: actions/download-artifact@v8
+      with:
+        name: thunder-grains
+        path: build/weathersynth
+    - name: Build the .exe
+      run: python tools/build_app.py --require-own-bootloader --require-weathersynth
+    - name: Smoke test (the packaged server starts and answers --help)
+      shell: bash
+      run: |
+        f=$(ls dist/*.exe)
+        "$f" --server --help > help.txt
+        grep -q -- "--near-visual" help.txt
+        build/weathersynth/weathersynth.exe storm-dump | head -2   # (the signed file the .exe bundles runs)
+        sha256sum build/weathersynth/thunder_grains.bin            # (the same as the grains job's: one file for both)
+        sha256sum build/weathersynth/tex_bank.bin
+        head -3 help.txt
+    - name: numpy starts with its AVX-512 targets held back (server/npyguard.py, -W error)
+      shell: bash
+      run: |
+        f=$(ls dist/*.exe)
+        "$f" --check-numpy
+        "$f" --check-mapillary
+    - name: Compute the Windows executable SHA-256
+      shell: bash
+      run: |-
+        set -eu
+        f=$(ls dist/*.exe)
+        sha256sum "$f"
+    - uses: actions/upload-artifact@v7
+      with:
+        name: windows
+        path: dist/*.exe
+        if-no-files-found: error
+        compression-level: 0
+    needs:
+    - grains
