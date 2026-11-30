@@ -60,7 +60,11 @@ FEATURES = (
     ("expSurfaceOverlay", {"BNE_SURFACE_V2": "on"}, None),                # roadsurf: the second surface layer (P1c)
     ("expNewSidewalks", {"BNE_SIDEWALK_V2": "on"}, None),                 # sidewalks_v2: town sidewalks (P1d, S5)
     ("expEuScenery", {"BNE_EU_ROAD_DETAILS": "on", "BNE_FR_ROADS": "on", "BNE_FR_HOUSES": "on"}, None),
+    ("standalonePaths", {"BNE_STANDALONE_PATHS": "on"}, None),
     ("expDropRails", {"BNE_DROP_RAILS": "on"}, None),                     # droprails.enabled
+    ("halfStreetLamps", {"BNE_HALF_STREET_LAMPS": "on"}, None),
+    ("osmPedestrianLighting", {"BNE_PEDESTRIAN_LIGHTING": "on"}, None),
+    ("strictOsmLighting", {"BNE_STRICT_LIGHTING": "on"}, None),
     ("expEntranceFlares", {"BNE_ENTRANCE_FLARES": "on"}, None),           # roads.flares_enabled
     ("expPriorityStops", {"BNE_PRIORITY_STOPS": "on"}, None),             # furniture.PRIORITY_STOPS
     ("expRoadBumps", {"BNE_BUMPS": "1"}, None),                           # bumps.SCALE
@@ -123,6 +127,8 @@ def chosen(settings):
         version = 1
 
     def on(sid):
+        if sid == "roadSigns" and settings.get("expPlRoadSigns") is True:
+            return True  # Migrate an earlier Polish-signs build before the game next saves its settings.
         return settings.get(sid) is True and version >= SINCE_VERSION.get(sid, 0)
 
     return [sid for sid, _env, needs in FEATURES if on(sid) and (needs is None or on(needs))]

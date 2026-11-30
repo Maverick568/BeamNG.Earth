@@ -644,7 +644,7 @@ ROADSYS_STRUCTURES_VERSION = 2
 # Surface 18 uses canonical end-cell skews and discovers wide decks across cell boundaries.
 # 24: the deck seat rounds (15-18 on their branch) merged with the tunnel rounds (dev's 23).
 ROADSYS_SURFACE_VERSION = 24
-SWITCH_VERSIONS = {"BNE_LEVEL_SPACING": 5, "BNE_FAST_DECK_GROUND": 2, "BNE_UNDER_SPEED": 2, "BNE_FAST_GAP": 5,
+SWITCH_VERSIONS = {"BNE_PEDESTRIAN_LIGHTING": 3, "BNE_STRICT_LIGHTING": 2, "BNE_LEVEL_SPACING": 5, "BNE_FAST_DECK_GROUND": 2, "BNE_UNDER_SPEED": 2, "BNE_FAST_GAP": 5,
                    "BNE_RACEWAY_DIG": 2, "BNE_DIRT_BUMP": 2, "BNE_DIRT_BANK": 2, "BNE_DECK_STRUCT": 5,
                    "BNE_ROADSHAPE": 11, "BNE_DECK_SKEW": 1, "BNE_ROADSYS": 4, "BNE_ROADSYS_XSEC": 1,
                    "BNE_ROADSYS_TUNNELS": 5}
@@ -775,7 +775,7 @@ _switches = []
 # (the static guard), and the portcheck corpus's plans and facts byte-identical with it on (build.py, plancmp, factcmp).
 # A change that makes one of these reach the plans or facts must take it off this list in the same commit.
 PLAN_NEUTRAL = {
-    "BNE_ROADSIGNS": "roadsigns.ON: the sign tiles' road signs (signstream), never the roads layer, plans or facts",
+    "BNE_ROADSIGNS": "roadsigns.ON: ordinary and surveyed sign graphics, after roads and ground have been planned",
     "BNE_NL_ROADSIGNS": "roadsigns.NL_ON: the Dutch sign system in the sign tiles (roadsigns.system), as above",
     "BNE_WATERTIGHT": "shells.ON: closed collision / building / deck meshes (cdae, buildings, roadmesh): tiles only",
     "BNE_CATENARY": "catenary.ENABLED: masts and wires in the road tiles (blockworker), nothing planned",

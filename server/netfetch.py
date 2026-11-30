@@ -193,6 +193,8 @@ class HostPolicy:
 TILE_HOST = dict(redirect_limited=True, binary=True)
 # docs/research/2026-10-10-rate-limits.md §5.2, the hosts the server contacts today (rates per player).
 POLICIES = {
+    "tiles.mapillary.com": HostPolicy(rate=2., burst=2., max_conc=2, shared=True, optional=True,
+                                      max_attempts=2, daily_hard=5000, **TILE_HOST),
     # (2026-10-16, the user: raise them, lower again on trouble; a first visit's far field waited ~100 s on 15/s)
     # (2026-10-23, the user: raise it again: 24 at once; a PC already got ~26/s with 12 and the same far field with 24,
     # all answered, so it helps players far from USGS, whose every request waits longer)
@@ -388,6 +390,12 @@ POLICIES = {
     "bulkdata.csdi.gov.hk": HostPolicy(rate=1.0, burst=4.0, max_conc=4, daily_budget=1000, daily_hard=2000,
                                        allow_prefetch=True, offline_ok=True, miss_ttl=None, binary=True, timeout=120.0,
                                        max_attempts=3, base_delay=2.0, optional=True),
+    "commons.wikimedia.org": HostPolicy(rate=1, burst=1, max_conc=1, shared=True, timeout=12,
+                                        max_attempts=1, optional=True),
+    "upload.wikimedia.org": HostPolicy(rate=1, burst=1, max_conc=1, shared=True, timeout=12,
+                                       max_attempts=1, optional=True),
+    "graph.mapillary.com": HostPolicy(rate=2, burst=3, max_conc=2, shared=True, timeout=4,
+                                      connect_timeout=2, max_wait=2, max_attempts=1, optional=True),
     # Enter-only bounded category searches, never terrain/bulk downloads. No retries on shared query services.
     "overpass-api.de": HostPolicy(rate=0.1, burst=1.0, max_conc=1, daily_budget=50, daily_hard=100,
                                    cache_ttl=DAY, max_wait=1.0, timeout=4.0, max_attempts=1, optional=True,
@@ -545,6 +553,7 @@ ROLES = {
     "apps.geo.fpac.usda.gov": "detailed US aerial photos (NAIP, second source); coarser photos meanwhile",
     "mdgeodata.md.gov": "Maryland's 6-inch aerial photos; coarser photos meanwhile",
     "tiles.maps.eox.at": "worldwide satellite photos; new ground outside the detailed-photo regions may stay plain",
+    "tiles.mapillary.com": "additional mapped utility poles in Poland",
     "tiles.mapterhorn.com": "terrain heights; new places use the coarser backup meanwhile",
     "download.mapterhorn.com": "detailed terrain heights (second source) and the list of where they exist; new places "
                                "may load slower",
@@ -597,6 +606,9 @@ ROLES = {
     "photon.komoot.io": "the map's address search (the other search sources stand in)",
     "nominatim.openstreetmap.org": "street and address search on Enter",
     "www.wikidata.org": "landmarks in the map's search",
+    "commons.wikimedia.org": "verified licence metadata for optional Polish signs",
+    "upload.wikimedia.org": "original artwork for optional Polish signs",
+    "graph.mapillary.com": "additional mapped road signs in Poland",
     "overpass-api.de": "nearby category search on Enter",
     "query.wikidata.org": "notable category search on Enter",
     "routing.openstreetmap.de": "GPS routes",

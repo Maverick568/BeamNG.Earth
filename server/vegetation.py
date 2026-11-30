@@ -42,7 +42,7 @@ import staging
 
 log = logging.getLogger("earthd.vegetation")
 
-VERSION = 30          #(the cached cells hold their groups: 14 for the regional rules of GitHub #110; 16: the roads'
+VERSION = 31          #(the cached cells hold their groups: 14 for the regional rules of GitHub #110; 16: the roads'
                       # drawn widths and sidewalks kept clear; 17: BC's lidar canopy heights, mapdata's canopy layer 2;
                       # 18: the rounded junction corners kept clear, roadcorners.py; 19: one tree per flat crown,
                       # thin_tops; 20: none on or beside a bridge deck, _mask_decks; 21: orchard rows, canopy trees
@@ -318,15 +318,28 @@ def _conifer_share(lat, lon):
     return np.where(_north_america(lat, lon), share, other)
 
 
+@dataclass
+class _PathClearance:
+    frame: object = None
+    blockers: tuple = ()
+
+
 class Vegetation:
     def __init__(self, md, cache_dir=None):
         self.md = md
         self.dem = None                 # (set by the server: rocks on bare ground by slope, ROCK_SLOPE)
         self.surface = self.widths = None   # (set by the server: the roads' drawn widths, roads.road_specs)
         self.dir = os.path.join(cache_dir, "vegetation", f"v{VERSION}") if cache_dir else None
+        import standalonepaths
+        if self.dir and standalonepaths.enabled():
+            self.dir = os.path.join(self.dir, "standalone-paths-v5")  # individual trees use their trunk position
         self._mem = OrderedDict()
         self._lock = threading.Lock()
         self._cell_locks = {}
+        import pedestrianlighting
+        if self.dir and pedestrianlighting.enabled():
+            from furniture import lamp_stride
+            self.dir = os.path.join(self.dir, f"osm-pedestrian-lighting-stride-{lamp_stride()}")
         self._tl = threading.local()    # per build thread: .dem_failed (the DEM could not answer: _load keeps no cell)
         self._warm_at, self._warm_thread = None, None   # warm_around's latest (lat, lon, radius_m), for the warm thread
         self._warm_cv = threading.Condition()
@@ -424,6 +437,13 @@ class Vegetation:
                 else:
                     log.exception("vegetation: building cell %s", (x, y))
 
+    def _cell_path(self, x, y):
+        if (x, y) == (8988, 5281):
+            import standalonepaths
+            if standalonepaths.enabled():
+                y = f"{y}-charzykowy-promenada-4m"
+        return self._path(x, y)
+
     def ready(self, key):
         k = (int(key[1]), int(key[2]))
         with self._lock:
@@ -431,7 +451,7 @@ class Vegetation:
                 return True
         if k in self._on_disk:
             return True
-        p = self._path(*k)
+        p = self._cell_path(*k)
         if p and os.path.exists(p):
             self._on_disk.add(k)        # (the warm thread asks at every new place: each cell's file checked once)
             return True
@@ -442,7 +462,7 @@ class Vegetation:
         return os.path.join(self.dir, str(rel), str(x), f"{y}.npz") if self.dir else None
 
     def _load(self, x, y):
-        p = self._path(x, y)
+        p = self._cell_path(x, y)
         fields = ("lon", "lat", "height", "radius", "kind", "group", "rank", "yaw", "scale")
         if p and os.path.exists(p):
             # (a damaged file, empty or cut short after a crash: removed and built again, staging.read_npz)
@@ -474,6 +494,11 @@ class Vegetation:
             return [None] * len(f.kind)
 
     def _build(self, x, y):
+        paths = _PathClearance()
+        items = self._build_items(x, y, paths)
+        return items.take(_off_paths(items, paths.frame, paths.blockers)) if paths.blockers else items
+
+    def _build_items(self, x, y, paths):
         key = (mapcells.ZOOM, x, y)
         cd = self.md.cell(key, layers=("canopy", "landcover", "buildings", "roads", "water"))
         chm = cd.layers.get("canopy")
@@ -529,9 +554,18 @@ class Vegetation:
                     lands[(dx, dy)] = self._land(kk)
         # the rounded corners of curbless junctions (roadcorners.py): no tree, bush or rock on their asphalt
         _mask_corners(road_cells, (road, curb), chm, cd.bounds, getattr(self.surface, "urban", None), self.widths)
+        import pathlayout
+        path_frame = path_box = path_parts = None
+        path_blockers = []
         # smoothed heights (3 x 3 mean), then the local maxima by height band
         p = np.pad(h, 1, mode="edge")
         hs = sum(p[a:a + n_r, b:b + n_c] for a in range(3) for b in range(3)) / 9.0
+        import standalonepaths
+        if standalonepaths.enabled():
+            path_frame, path_box, path_parts = pathlayout.cell_parts(
+                cd.bounds, road_cells, getattr(self.surface, "urban", None), self.widths)
+            paths.frame = path_frame
+            paths.blockers = tuple((xy, width / 2) for _, xy, width, _ in pathlayout.strips(path_parts))
         tops = np.zeros(h.shape, bool)
         k = _merc_k((lat0 + lat1) / 2)     # (the radii below in pixels at MERC_REF_LAT: scaled to the ground's)
         for lo_m, hi_m, r in ((BUSH_MIN_M, TREE_MIN_M, 1), (TREE_MIN_M, 8.0, 2), (8.0, 15.0, 3), (15.0, 1e9, 4)):
@@ -562,6 +596,15 @@ class Vegetation:
             tops |= moved
         solid = blocked.copy()              # (buildings, water, decks: no mapped tree there, natural_trees)
         blocked |= road
+        import pedestrianlighting
+        if pedestrianlighting.enabled():
+            if path_frame is None:
+                path_frame, path_box, path_parts = pathlayout.cell_parts(
+                    cd.bounds, road_cells, getattr(self.surface, "urban", None), self.widths)
+            keys = mapcells.cells_for_bbox(lat0, lon0, lat1, lon1)
+            sites = list(pedestrianlighting.path_sites(path_parts, road_cells, path_box, path_frame, self.md))
+            sites.extend(pedestrianlighting.area_sites(path_frame, path_box, self.md, keys))
+            path_blockers.extend((np.array([[px-.15, py], [px+.15, py]]), .35) for _, px, py, _, _ in sites)
         jj, ii = np.nonzero(tops)
         # one top per crown (flat crowns had several); a crown's radius in pixels as at MERC_REF_LAT (chm.dx / k), and
         # equal heights (a canopy raster upsampled into flat plateaus) ranked by a hash of the global pixel, not by
@@ -643,8 +686,14 @@ class Vegetation:
                 _mask_polys(lu, vines, chm, 0.0, select=lclass == "vineyard")
         except Exception as e:                  # not at hand: scattered as before
             log.debug("vegetation: land use of %s: %s", (x, y), e)
+        if paths.blockers:
+            keep = _off_paths(tree, paths.frame, paths.blockers)
+            tree, lcls = tree.take(keep), lcls[keep]
         if orchard.any():
             keep = _keep_off_mask(tree, orchard, chm)
+            tree, lcls = tree.take(keep), lcls[keep]
+        if path_blockers:
+            keep = _off_paths(tree, path_frame, path_blockers)
             tree, lcls = tree.take(keep), lcls[keep]
         if vines.any():             # (the vines' own canopy read as bushes all over a vineyard: its rows stand there)
             keep = _keep_off_mask(tree, vines, chm) | (tree.height >= VINE_TREE_M)
@@ -684,7 +733,8 @@ class Vegetation:
                 _sourced(part, S.S_DERIVED, S.S_DERIVED, S.S_DEFAULT)
             _sourced(bales, S.S_PRIOR)
             extra = [p if p.source is not None else _sourced(p, S.S_MAPPED) for p in extra]
-        return _concat_all([tree, scatter, edge, planted, hedges, rows, bales] + extra)
+        items = _concat_all([tree, scatter, edge, planted, hedges, rows, bales] + extra)
+        return items.take(_off_paths(items, path_frame, path_blockers)) if path_blockers else items
 
     # --- the mapped natural features (natural.py) ---------------------------------------------------------------
     def _land(self, key):
@@ -1054,6 +1104,21 @@ FARM_BUSH_ALONG = 6.0
 FARM_BUSH_POLY = 500
 FARM_BUSH_CELL = 2000
 FARM_MIN_M2 = 800.0
+
+
+def _off_paths(items, frame, blockers):
+    """Keep trunks and low vegetation off paths, allowing individual tree crowns to overhang."""
+    import pathlayout
+    e, n, _ = frame.geodetic_to_enu(items.lat, items.lon, 0.)
+    # A far clump represents several trunks spread over its footprint, not one
+    # trunk at its centre. Its individual near trees are tested separately.
+    single_tree = (items.kind == KIND_TREE) & ~np.isin(items.group, CLUMP_GROUPS)
+    radius = np.where(single_tree, 0.0, items.radius)
+    import pathfootprints
+    for group in np.unique(items.group[~single_tree]):
+        sel = (~single_tree) & (items.group == group)
+        radius[sel] = pathfootprints.radii(GROUPS[int(group)], items.height[sel], radius[sel])
+    return pathlayout.keep_outside(np.column_stack((e, n)), blockers, radius)
 
 
 def _keep_off_mask(items, mask, chm):

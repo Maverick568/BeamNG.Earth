@@ -50,6 +50,10 @@ M.SCHEMA = {
     label = 'Tree density' },
   treeDistance = { kind = 'enum', default = 'normal', values = { 'nearest', 'near', 'medium', 'normal', 'far', 'farther', 'max' },
     label = 'Tree draw distance' },
+  halfStreetLamps = { kind = 'bool', default = false, label = 'Every other procedural street lamp' },
+  streetLampBeam = { kind = 'number', default = 100, min = 50, max = 150, label = 'Street lamp beam width' },
+  streetLampBrightness = { kind = 'number', default = 100, min = 0, max = 100, label = 'Street Lamp Brightness' },
+  streetLampGlow = { kind = 'number', default = 100, min = 0, max = 100, label = 'Street Lamp Glow' },
   nightLights = { kind = 'enum', default = 'normal', values = { 'few', 'normal', 'many' }, label = 'Street lamp lights' },
   -- the road surface's wear (server roadwear.py, the message road_wear): off; basic (a concrete road's joints, grassy
   -- edges on country roads); full (also crack lines, patches, potholes, oil spots, autumn leaves; the tyre polish, crack
@@ -214,7 +218,10 @@ M.SCHEMA = {
   -- them, so a change holds from the next start of BeamNG.Earth. Nothing here applies them in the game itself
   expNlRoadSigns = { kind = 'bool', default = false, label = 'Dutch road signs' },
   expEuScenery = { kind = 'bool', default = false, label = 'French and European road scenery' },
+  standalonePaths = { kind = 'bool', default = false, label = 'Standalone paths and residential driveways' },
   expDropRails = { kind = 'bool', default = false, label = 'Guard rails at drops' },
+  osmPedestrianLighting = { kind = 'bool', default = false, label = 'OSM Pedestrian and Recreational Lighting' },
+  strictOsmLighting = { kind = 'bool', default = false, label = 'Strict OSM Lighting' },
   expEntranceFlares = { kind = 'bool', default = false, label = 'Widened entrances' },
   expPriorityStops = { kind = 'bool', default = false, label = 'Right of way by road class' },
   expRoadBumps = { kind = 'bool', default = false, label = 'Bumpy road surfaces' },
@@ -303,7 +310,7 @@ M.SCHEMA = {
   devNoticeSeen = { kind = 'string', default = '', maxLen = 40, label = 'Development build notice seen (version)' },
 }
 M.ORDER = { 'quality', 'naturalCliffs', 'cliffRoadCuts', 'cliffDetail', 'cliffTextures', 'terrainDetail', 'lodPx', 'groundPhoto', 'groundSource', 'groundGrid', 'terrainShadows', 'trees', 'treeDistance', 'buildingDistance', 'objectDetail',
-  'grassDistance', 'nightLights', 'roadDetail', 'distantTraffic', 'distantTrafficWithoutTraffic', 'distantTrafficQuality', 'rebaseDistance',
+  'halfStreetLamps', 'streetLampBeam', 'streetLampBrightness', 'streetLampGlow', 'grassDistance', 'nightLights', 'roadDetail', 'distantTraffic', 'distantTrafficWithoutTraffic', 'distantTrafficQuality', 'rebaseDistance',
   'viewDistanceMode', 'viewDistanceKm', 'hazeStrength', 'skyMode', 'clouds',
   'weatherMode', 'weatherPreset', 'weatherIntensity', 'weatherChange', 'weatherPrecip', 'rainVisibility', 'weatherStormLight',
   'weatherLightning', 'weatherStreaks', 'weatherWetLook', 'weatherWetGrip', 'weatherPuddleLook', 'weatherSoundSource', 'weatherThunderSound', 'weatherRainSound', 'weatherWindSound', 'realClouds',
@@ -313,9 +320,11 @@ M.ORDER = { 'quality', 'naturalCliffs', 'cliffRoadCuts', 'cliffDetail', 'cliffTe
   'placeNamesOnline', 'telemetry', 'telemetryPerf', 'telemetryNet', 'mapStyle', 'mapPause', 'creditsVisible', 'beammpOnLaunch',
   'creditsCorner', 'creditsSize', 'mainMenuTile', 'cacheCapGb', 'routeDownload', 'routeAvoidHighways', 'serverCores', 'serverPriority', 'teleportPriority', 'maxRamGb', 'devOutlineKm',
   'devMapKm',
+  'standalonePaths',
   -- (the Experimental page's: server/experimental.py FEATURES, in its order; roadSigns is above)
   'expNlRoadSigns', 'expRoadRevamp', 'expSurfaceOverlay', 'expNewSidewalks', 'expEuScenery', 'expDropRails', 'expEntranceFlares', 'expPriorityStops', 'expRoadBumps', 'expRoughDirt',
   'expWearStrips', 'expGradeGuard', 'expTerrainBumps', 'expRoadFollow', 'expCliffWalls', 'expTunnelLids', 'expSubseaTunnels',
+  'strictOsmLighting', 'osmPedestrianLighting',
   'expAiTunnels', 'expRailCollide', 'expCatenary', 'expRailCrossings', 'expRailTunnels', 'expRailCurves', 'expWatertight',
   'expCanadaLidar', 'expStaleRevisit', 'expWinter', 'expWetRoads', 'expPuddlesV2',
   'expLeafCycle', 'expLocalSnow', 'expLocalRoadState' }
@@ -414,7 +423,7 @@ values = defaults() -- until load(): the defaults (= today's behaviour)
 -- always on since the user's 2026-10-25 "make gas station always enabled and remove the toggle"; framePacing: the
 -- engine patch dtsmooth keeps game speed steady instead, 2026-11-11 "make consistent performance the default";
 -- expGenGround: the Experimental "Generated ground" is the default since 2026-11-27, the Graphics page's groundSource)
-M.RETIRED = { gasStations = true, framePacing = true, expGenGround = true }
+M.RETIRED = { expPlRoadSigns = true, gasStations = true, framePacing = true, expGenGround = true }
 
 -- A valid value for key, or nil + error. Numbers are clamped to the range; strings that read as a
 -- number or boolean are accepted (the page sends what its controls hold).
@@ -462,6 +471,7 @@ function M.load(path)
     -- (road signs became a real switch, off by default, with version 3, 2026-11-15: a file from before had true as the
     -- hidden switch's default, not as a choice; the server reads it so too, experimental.SINCE_VERSION)
     if (tonumber(data.version) or 1) < 3 then values.roadSigns = false end
+    if data.expPlRoadSigns == true then values.roadSigns = true end
     -- (the generated ground became the default with version 4, 2026-11-27: a file from before had the Experimental
     -- switch's false as its default, not as a choice of the photos; the server reads it so too, srvrestart.ground_source)
     if (tonumber(data.version) or 1) < 4 then values.groundSource = 'generated' end
@@ -777,6 +787,10 @@ M.APPLY = {
   grassDistance = function(v) require('beamngEarth/groundcover').setDistance(v) end,
   terrainShadows = function(v) require('beamngEarth/terrain').setCastShadows(v) end,
   objectDetail = function(v) require('beamngEarth/enginepref').setLevel(v, inOurLevel()) end,
+  halfStreetLamps = function(v) require('beamngEarth/nightlights').setHalfDensity(v) end,
+  streetLampBeam = function(v) require('beamngEarth/nightlights').setBeam(v) end,
+  streetLampBrightness = function(v) require('beamngEarth/nightlights').setBrightness(v) end,
+  streetLampGlow = function(v) require('beamngEarth/nightlights').setGlow(v) end,
   nightLights = function(v) require('beamngEarth/nightlights').setLightCount(v) end,
   distantTraffic = function(v) require('beamngEarth/trafficvisuals').setEnabled(v) end,
   distantTrafficWithoutTraffic = function(v) require('beamngEarth/trafficvisuals').setWithoutTraffic(v) end,
@@ -983,6 +997,28 @@ end
 
 function M.uiSet(key, v) return M.set(key, v) end
 
+
+-- Kept apart from the settings exported by uiState and multiplayer. An empty profile token selects road rules.
+local mapillaryFile = '/settings/beamngearth-mapillary.json'
+function M.uiMapillaryStatus()
+  local ok, data = pcall(jsonReadFile, mapillaryFile)
+  if ok and type(data) == 'table' and type(data.token) == 'string' then
+    return #data.token > 0 and #data.token <= 4096 and not data.token:find('[^!-~]') and 'saved' or 'rules'
+  end
+  return 'default'
+end
+
+function M.uiMapillarySet(value)
+  if type(value) ~= 'string' or #value > 4096 or value:find('[^!-~]') then
+    return { ok = false, error = 'Enter a client access token without spaces.' }
+  end
+  local ok, wrote = pcall(jsonWriteFile, mapillaryFile, { token = value }, false)
+  local read, data = pcall(jsonReadFile, mapillaryFile)
+  if not (ok and wrote ~= false and read and type(data) == 'table' and data.token == value) then
+    return { ok = false, error = 'Could not save the Mapillary setting in the game user folder.' }
+  end
+  return { ok = true }
+end
 
 function M.uiReset()
   values = defaults()

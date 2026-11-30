@@ -3177,7 +3177,7 @@ class Server:
             "/temp/beamngEarth/stale_scratch", self.sidewalks, DETAIL_ROAD_LIFT if self.near_visual == "detail" else 0.0,
             self.buildings, lh, mph, self.anchor_q(anchor), self.gas_stations, buried, lamps, country,
             Server.pole_profile(self), designsmod.enabled(self.dej_on), Server.towns_enabled(self),
-            Server.wear_arg(self, (gx, gy), local_skin=local_skin)), ROAD_TILE_TIMEOUT_S, abandon=lambda: Server.is_abandoned(self, anchor.id))
+            Server.wear_arg(self, (gx, gy), local_skin=local_skin), roadsignsmod.enabled(self)), ROAD_TILE_TIMEOUT_S, abandon=lambda: Server.is_abandoned(self, anchor.id))
         return bool(got and got.get("content") and got.get("skin"))
 
     def build_roads_geo(self, aid, gx, gy, content=True, skin=True, exact=None, local_skin=True, deck_follow=None):
@@ -3205,7 +3205,7 @@ class Server:
             self.buildings, lh, mph, self.anchor_q(anchor) if skin else None, self.gas_stations, buried, lamps,
             country, content, skin, exact, Server.pole_profile(self), designsmod.enabled(self.dej_on),
             Server.towns_enabled(self), Server.wear_arg(self, (gx, gy), local_skin=local_skin, delivery=True),
-            *((deck_follow,) if deck_follow else ()))
+            roadsignsmod.enabled(self), *((deck_follow,) if deck_follow else ()))
         t0, waited = time.perf_counter(), []
         try:
             res = poolsmod.result_running(fut, ROAD_TILE_TIMEOUT_S, waited, abandon=lambda: Server.is_abandoned(self, aid)
@@ -3265,7 +3265,7 @@ class Server:
                                             md=self.mapdata.versions(buildings=bool(self.buildings)),
                                             models_dir=self.root, pole_profile=Server.pole_profile(self),
                                             de_junctions=designsmod.enabled(self.dej_on),
-                                            towns_on=Server.towns_enabled(self), wear=Server.wear_arg(self),
+                                            towns_on=Server.towns_enabled(self), wear=Server.wear_arg(self), rsigns=roadsignsmod.enabled(self),
                                             rules=Server.ground_rules(self),
                                             cache_dir=getattr(self.mapdata, "cache_dir", None))
 
@@ -3326,7 +3326,7 @@ class Server:
             blockworker.prebuild_geo, gx, gy, gzoom, scratch, self.buildings, lh, mph, self.gas_stations, buried,
             lamps, country, "/temp/beamngEarth/areas_scratch", pole_profile=Server.pole_profile(self),
             wait_gaps=fast is not None, de_junctions=designsmod.enabled(self.dej_on),
-            towns_on=Server.towns_enabled(self), wear=Server.wear_arg(self)), timeout)
+            towns_on=Server.towns_enabled(self), wear=Server.wear_arg(self), rsigns=roadsignsmod.enabled(self)), timeout)
 
     LATE_TIMEOUT_S = 1200.0         # s a late build may take (its process waits for the lidar it lacks itself)
 
@@ -3390,7 +3390,7 @@ class Server:
                 blockworker.prebuild_geo, gx, gy, gzoom, os.path.join(self.root, "late_scratch"), self.buildings, lh,
                 mph, self.gas_stations, buried, lamps, country, "/temp/beamngEarth/late_scratch",
                 pole_profile=Server.pole_profile(self), wait_gaps=True, de_junctions=designsmod.enabled(self.dej_on),
-                towns_on=Server.towns_enabled(self), wear=Server.wear_arg(self))
+                towns_on=Server.towns_enabled(self), wear=Server.wear_arg(self), rsigns=roadsignsmod.enabled(self))
         else:
             fut = self.late_pool.submit(blockworker.late_plan, *item[1:4])
         try:
@@ -3440,7 +3440,7 @@ class Server:
                 self.vfs_dir, self.sidewalks, DETAIL_ROAD_LIFT if self.near_visual == "detail" else 0.0,
                 self.buildings, self.left_hand(anchor), self.mph(anchor), self.anchor_q(anchor),
                 self.gas_stations, self.buried(anchor), self.lamp_region(anchor), self.country(anchor), Server.pole_profile(self, anchor),
-                designsmod.enabled(self.dej_on), Server.towns_enabled(self), Server.wear_arg(self))
+                designsmod.enabled(self.dej_on), Server.towns_enabled(self), Server.wear_arg(self), roadsignsmod.enabled(self))
             try:
                 # bounded: a worker that never answered held this thread and its roads.Tracker slot for good (4
                 # slots: four hung tiles and no road tile ever again, the loading line at "roads & buildings 0/26")
@@ -3494,8 +3494,10 @@ class Server:
         wires = [] if self.buildings else None
         park = [] if self.buildings else None
         signs = [] if self.buildings and poleprofiles.kit_enabled(Server.pole_profile(self, anchor)) else None
+        import standalonepaths
         items = town = None
         wrows, mapped_lamps = [], None
+        path_parts = None
         _bridge_fps, _bridge_ends = [], {}      # 3dmr model bridges over the tile (as blockworker._tile_parts)
         if self.buildings:
             # stock towers, containers, billboards and barns; a replaced barn's id is left out of the buildings
@@ -3555,6 +3557,8 @@ class Server:
         de_nodes = designsmod.reads_here(designsmod.enabled(self.dej_on), anchor.frame, designsmod.tile_reach(box))
         sign_nodes = secrossings.read(self.mapdata, anchor.frame, nkeys) \
             if secrossings.wanted(self.country(anchor), de_nodes) else None
+        import pedestrianlighting
+        near_lamps = [] if pedestrianlighting.enabled() else None
         clearance = [] if self.buildings else None     # (build_tile's RoadClearance, PR #629: the powerlines' too)
         roadside_jobs = []
         drives = []
@@ -3590,7 +3594,7 @@ class Server:
                                      terrain_paint=self.surface is not None, cover_out=cover, marks=marks,
                                      roads_out=near_roads, roadside_jobs=roadside_jobs, signals=furnituremod.signals_for(self.mapdata, anchor.frame, nkeys),
                                      driveways_out=mapped_drives,
-                                     nodes=sign_nodes, clearance_out=clearance,
+                                     nodes=sign_nodes, clearance_out=clearance, lamp_coverage=near_lamps,
                                      development=developmentmod.for_tile(self.mapdata, anchor.frame, tx, ty), towns=towns,
                                      de_on=designsmod.enabled(self.dej_on), de_routes=de_routes, mapped_lamps=mapped_lamps,
                                      wear=Server.wear_arg(self),
@@ -3771,6 +3775,13 @@ class Server:
             import powerlines
             powerlines.tile_lines(anchor.frame, tx, ty, self.mapdata, elev, props, wires,
                                   clearance=clearance[0] if clearance else None)    # high-voltage lines
+            import mappedpoles
+            import polishpoles
+            pole_box = roadsmod.tile_bbox(tx, ty)
+            if self.mapdata is not None and mappedpoles.EVERYWHERE and polishpoles.bounds(anchor.frame, pole_box, 260.):
+                layers = mappedpoles._layers(self.mapdata, anchor.frame, tx, ty, mappedpoles.EVERYWHERE_MAX_SPAN_M + 5.)
+                mappedpoles.place(anchor.frame, pole_box, layers, elev, props, wires, None, everywhere=True,
+                                  clearance=clearance[0] if clearance else None, only_poland=True)
             import fences
             try:
                 props.extend(fences.rows(anchor.frame, infra_fn, box, elev, decks=[
@@ -3852,13 +3863,26 @@ class Server:
             except Exception as ex:
                 log.warning("golf: tile %s_%s: %s: %s", tx, ty, type(ex).__name__, ex)
         import radars
+        if roadsignsmod.enabled(self):
+            import plsigns
+            props = plsigns.road_layer(anchor.frame, box, near_roads, elev, self.mapdata, props, guardrail_rows,
+                                       urban, self.road_widths, self.left_hand(anchor), self.mph(anchor))
         radar_props, speed_traps = radars.tile_rows(anchor.frame, box, self.mapdata, elev, self.road_widths, urban)
         if radar_props:
             props = (props or []) + radar_props
+        import pathlayout
+        if items is not None and pedestrianlighting.enabled():
+            path_parts = pathlayout.parts(anchor.frame, box, cells, urban, self.road_widths)
+            props.extend(pedestrianlighting.tile_rows(anchor.frame, box, cells, urban, self.road_widths,
+                self.mapdata, nkeys, drawn, props, mapped_lamps, rings, clearance[0] if clearance else None,
+                near_roads, near_lamps, poleprofiles.lamp_country_selector(Server.pole_profile(self, anchor), anchor.frame),
+                path_parts=path_parts))
         import racedig              # (BNE_RACEWAY_DIG: no prop, pole or wire end on a racetrack's band)
         racedig.tile_clear(anchor.frame, cells, props, wires, elev, self.mapdata)
         return roadsmod.write_tile(self.out_dir, self.vfs_dir, aid, tx, ty, chunks, walks if self.sidewalks else None,
-                                   mesh, dmesh, bld, props, wires, park, tunnel_mesh=tmesh, fuel=fuel,
+                                   mesh, dmesh, bld, standalonepaths.finish_props(
+                                       props, anchor.frame, box, cells, urban, self.road_widths, path_parts=pathlayout.strips(path_parts) if path_parts is not None else None),
+                                   wires, park, tunnel_mesh=tmesh, fuel=fuel,
                                    rail_mesh=rmesh, guardrail_rows=guardrail_rows, garage_sound=garage_sound,
                                    custom_entries=custom_entries, signs=signs, wells=oil_wells, bld_none=bool(self.buildings),
                                    barrier_mesh=barrier_mesh, barrier_chunks=barrier_chunks,
@@ -10285,7 +10309,13 @@ class Connection:
                 self.signs.refresh()
         elif kind == "road_signs":              # the settings page's switch: the sign tiles again, with or without
             if self.s.set_rsigns(msg.get("on")):
-                self.signs.refresh()
+                if roadsignsmod.ON:
+                    for conn in getattr(self.s, "connections", ()) or (self,):
+                        conn.roads.close()
+                        conn.roads = road_tracker(conn)
+                        conn.signs.refresh()
+                else:
+                    self.signs.refresh()
         elif kind == "town_signs":              # the settings page's switch: the road and sign tiles again, with or without
             if self.s.set_towns(msg.get("on")):
                 self.roads.close()
