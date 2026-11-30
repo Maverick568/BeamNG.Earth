@@ -1,0 +1,84 @@
+diff --git a/server/blockworker.py b/server/blockworker.py
+index a6aa6d16..5a2c0074 100644
+--- a/server/blockworker.py
++++ b/server/blockworker.py
+@@ -2415,7 +2415,7 @@ def _tile_parts(mark, frame, tile, zoom, g, buildings, left_hand, mph, gas_stati
+         if turbine_rows:
+             turbine_rows = [r for r, hit in zip(turbine_rows, bands.points([(r["x"], r["y"]) for r in turbine_rows])) if not hit]
+     import standalonepaths
+-    props = standalonepaths.finish_props(props, frame, box, cells, urban, _s.widths, path_parts=path_parts)
++    props = standalonepaths.finish_props(props, frame, box, cells, urban, _s.widths, path_parts=pathlayout.strips(path_parts) if path_parts is not None else None)
+     P.bld, P.props, P.wires, P.park, P.fuel, P.fuel_pads = bld, props, wires, park, fuel, fuel_pads
+     P.fuel_tried = fuel_tried
+     P.guardrail_rows, P.garage_sound, P.wells = guardrail_rows, garage_sound, oil_wells
+diff --git a/server/earthd.py b/server/earthd.py
+index 94b3055d..a6466f3c 100644
+--- a/server/earthd.py
++++ b/server/earthd.py
+@@ -3881,7 +3881,7 @@ class Server:
+         racedig.tile_clear(anchor.frame, cells, props, wires, elev, self.mapdata)
+         return roadsmod.write_tile(self.out_dir, self.vfs_dir, aid, tx, ty, chunks, walks if self.sidewalks else None,
+                                    mesh, dmesh, bld, standalonepaths.finish_props(
+-                                       props, anchor.frame, box, cells, urban, self.road_widths, path_parts=path_parts),
++                                       props, anchor.frame, box, cells, urban, self.road_widths, path_parts=pathlayout.strips(path_parts) if path_parts is not None else None),
+                                    wires, park, tunnel_mesh=tmesh, fuel=fuel,
+                                    rail_mesh=rmesh, guardrail_rows=guardrail_rows, garage_sound=garage_sound,
+                                    custom_entries=custom_entries, signs=signs, wells=oil_wells, bld_none=bool(self.buildings),
+diff --git a/server/pathlayout.py b/server/pathlayout.py
+index 54af256e..94dc2773 100644
+--- a/server/pathlayout.py
++++ b/server/pathlayout.py
+@@ -168,6 +168,13 @@ def parts(frame, box, cells, urban=None, widths=None, quick=False):
+             for fid, xy, width, kind in candidates]
+ 
+ 
++def strips(parts):
++    """Yield the accepted subpaths for surface painting and scenery clearance."""
++    for part in parts:
++        for _, _, xy in part.runs:
++            yield part.fid, xy, part.width, part.material
++
++
+ def cell_parts(bounds, cells, urban=None, widths=None):
+     """Prepare the accepted walking and cycling strips around a vegetation cell."""
+     import geodesy
+diff --git a/server/standalonepaths.py b/server/standalonepaths.py
+index becbf542..6f934f0d 100644
+--- a/server/standalonepaths.py
++++ b/server/standalonepaths.py
+@@ -51,4 +51,4 @@ def finish_props(rows, frame, box, cells, urban=None, widths=None, *, path_parts
+ def parts(frame, box, cells, urban=None, widths=None, quick=False):
+     if not enabled():
+         return []
+-    return pathlayout.parts(frame, box, cells, urban, widths, quick)
++    return list(pathlayout.strips(pathlayout.parts(frame, box, cells, urban, widths, quick)))
+diff --git a/server/tests/test_standalone_paths.py b/server/tests/test_standalone_paths.py
+index e908fed4..19211a79 100644
+--- a/server/tests/test_standalone_paths.py
++++ b/server/tests/test_standalone_paths.py
+@@ -59,7 +59,7 @@ class StandalonePathsTest(unittest.TestCase):
+         runs = pathlayout._outside_verges(np.array([[0., 0.], [2500., 0.]]), 2.,
+                                      starts, ends - starts, np.full(40, 10.), radii, bounds)
+         expected = np.c_[np.r_[0., x + 12.], np.r_[x - 2., 2500.]]
+-        np.testing.assert_allclose([[run[0, 0], run[-1, 0]] for run in runs], expected, rtol=0., atol=1e-9)
++        np.testing.assert_allclose([[run[0, 0], run[-1, 0]] for _, _, run in runs], expected, rtol=0., atol=1e-9)
+ 
+     def test_charzykowy_width_is_scoped_to_osm_ways(self):
+         ways = sorted(pathlayout.CHARZYKOWY_PROMENADE)
+diff --git a/server/vegetation.py b/server/vegetation.py
+index 6d963400..da2c298e 100644
+--- a/server/vegetation.py
++++ b/server/vegetation.py
+@@ -562,11 +562,10 @@ class Vegetation:
+         hs = sum(p[a:a + n_r, b:b + n_c] for a in range(3) for b in range(3)) / 9.0
+         import standalonepaths
+         if standalonepaths.enabled():
+-            import pathlayout
+             path_frame, path_box, path_parts = pathlayout.cell_parts(
+                 cd.bounds, road_cells, getattr(self.surface, "urban", None), self.widths)
+             paths.frame = path_frame
+-            paths.blockers = tuple((xy, width / 2) for _, xy, width, _ in path_parts)
++            paths.blockers = tuple((xy, width / 2) for _, xy, width, _ in pathlayout.strips(path_parts))
+         tops = np.zeros(h.shape, bool)
+         k = _merc_k((lat0 + lat1) / 2)     # (the radii below in pixels at MERC_REF_LAT: scaled to the ground's)
+         for lo_m, hi_m, r in ((BUSH_MIN_M, TREE_MIN_M, 1), (TREE_MIN_M, 8.0, 2), (8.0, 15.0, 3), (15.0, 1e9, 4)):
