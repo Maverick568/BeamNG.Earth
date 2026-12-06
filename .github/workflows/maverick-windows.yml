@@ -8,29 +8,7 @@ permissions:
 env:
   BNE_TELEMETRY: 'off'
 jobs:
-  publish:
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
-    steps:
-    - uses: actions/checkout@v7
-      with:
-        fetch-depth: 1
-    - name: Verify and publish the resolved PR branches
-      shell: bash
-      run: |
-        set -euo pipefail
-        test "$GITHUB_REPOSITORY" = "Maverick568/BeamNG.Earth"
-        base_bundle="$GITHUB_WORKSPACE/.github/maverick-prs.bundle"
-        echo '0533a8355090d923c24cbfa19c55623b63b1d279ce59ab757b470b5814008941  .github/maverick-prs.bundle' | sha256sum --check
-        git fetch --no-tags --depth=1 origin 8607616c429cfe63ab0d412061027b1cc19b04a0:refs/remotes/inputs/pr-1362 efc91523e84bf2790c57c89a768964c23bd1d23b:refs/remotes/inputs/pr-1485 adcef89941356ca57f5f12cd18ea688a54b48143:refs/remotes/inputs/pr-1486 4e1f2ad33edae31f67d94004e5a572a5b4e6865d:refs/remotes/inputs/pr-1519
-        git fetch --no-tags --depth=1 https://github.com/TecnaGamer/BeamNG.Earth.git d5229f8847474f4c9e78afd734aa4ec67963f3ff:refs/remotes/inputs/dev
-        git bundle verify "$base_bundle"
-        git fetch "$base_bundle" 'refs/heads/*:refs/heads/*'
-        test "$(git rev-parse build/windows-dev-d5229f88-maverick^{tree})" = '631e189f6b48b60f106654c724045905cbea3146'
-        git push --atomic origin refs/heads/resolve/pr-1362:refs/heads/feature/opt-in-standalone-paths refs/heads/resolve/pr-1485:refs/heads/feature/polish-signs-and-locality-boards refs/heads/resolve/pr-1486:refs/heads/feature/osm-outdoor-lighting-dev refs/heads/resolve/pr-1519:refs/heads/codex/polish-mapped-power-poles refs/heads/build/windows-dev-d5229f88-maverick:refs/heads/build/windows-dev-d5229f88-maverick
   grains:
-    needs: publish
     runs-on: ubuntu-22.04
     steps:
     - uses: actions/checkout@v7
